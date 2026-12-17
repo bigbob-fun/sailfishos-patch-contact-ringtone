@@ -1,0 +1,433 @@
+--- a/usr/lib64/qt5/qml/Sailfish/Contacts/ContactCard.qml
++++ b/usr/lib64/qt5/qml/Sailfish/Contacts/ContactCard.qml
+@@ -14,6 +14,9 @@
+ import QOfono 0.2
+ import org.nemomobile.contacts 1.0
+ import Nemo.DBus 2.0
++import Nemo.Configuration 1.0
++import Nemo.FileManager 1.0
++import Nemo.Ngf 1.0
+ import "contactcard/contactcardmodelfactory.js" as ModelFactory
+ import "contactcard"
+ 
+@@ -40,6 +43,7 @@
+         SailfishContacts.ContactsUtil.init()
+         ModelFactory.init(SailfishContacts.ContactsUtil)
+         ModelFactory.getContactCardDetailsModel(details.model, contact)
++        contactRingtone.refreshNumbers()
+     }
+ 
+     /*! \internal */
+@@ -263,13 +267,22 @@
+                     width: details.width
+                     height: activityHeader.y + activityHeader.height + expandingContainer.height
+ 
++                    ValueButton {
++                        id: ringtoneButton
++
++                        visible: contactRingtone.available
++                        label: contactRingtone.fr ? "Sonnerie" : "Ringtone"
++                        value: contactRingtone.textOf(contactRingtone.sound)
++                        onClicked: contactRingtone.choose()
++                    }
++
+                     SectionHeader {
+                         id: activityHeader
+ 
+                         //% "Activity"
+                         text: qsTrId("components_contacts-la-activity")
+                         font.pixelSize: Theme.fontSizeMedium
+-                        y: Theme.paddingMedium
++                        y: (ringtoneButton.visible ? ringtoneButton.height : 0) + Theme.paddingMedium
+                         opacity: loader.item && loader.item.activityCount > 0 ? 1 : 0
+                         Behavior on opacity { FadeAnimator {} }
+                     }
+@@ -403,6 +416,313 @@
+             }
+         }
+     }
++
++    // Ringtone of this contact, read by the Phone app (AppVoiceCallManager.qml) when a call comes in.
++    // dconf: { "<contact id>": { "sound": "<file>" or "" (silent), "numbers": ["<last 9 digits>", ...] } }
++    Item {
++        id: contactRingtone
++
++        readonly property bool fr: Qt.locale().name.substr(0, 2) === "fr"
++        readonly property bool available: !!root.contact && root.contact.id !== 0
++                                          && root.contact.phoneDetails.length > 0
++        readonly property var entry: available ? parse(contactRingtones.value)[root.contact.id] : undefined
++        readonly property var sound: entry ? entry.sound : undefined
++        readonly property string usualText: fr ? "Sonnerie habituelle" : "Usual ringtone"
++        readonly property string silentText: fr ? "Silencieux (ni son, ni vibration)" : "Silent (no sound, no vibration)"
++
++        function parse(text) {
++            try {
++                return JSON.parse(text) || {}
++            } catch (e) {
++                return {}
++            }
++        }
++
++        function titleOf(path) {
++            return path.split("/").pop().replace(/\.[^.]*$/, "").replace(/_/g, " ")
++        }
++
++        function textOf(value) {
++            return value === undefined ? usualText : value === "" ? silentText : titleOf(value)
++        }
++
++        function numbers() {
++            var result = []
++            var phones = root.contact.phoneDetails
++            for (var i = 0; i < phones.length; ++i) {
++                var digits = String(phones[i].number).replace(/[^0-9]/g, "").slice(-9)
++                if (digits && result.indexOf(digits) < 0) {
++                    result.push(digits)
++                }
++            }
++            return result
++        }
++
++        function store(value) {
++            if (!available) {
++                return
++            }
++            var all = parse(contactRingtones.value)
++            if (value === undefined) {
++                delete all[root.contact.id]
++            } else {
++                all[root.contact.id] = { "sound": value, "numbers": numbers() }
++            }
++            contactRingtones.value = JSON.stringify(all)
++        }
++
++        // The contact may have been edited since its ringtone was chosen
++        function refreshNumbers() {
++            if (entry && JSON.stringify(entry.numbers) !== JSON.stringify(numbers())) {
++                store(entry.sound)
++            }
++        }
++
++        function choose() {
++            var dialog = pageStack.push(ringtoneDialogComponent, { "sound": sound })
++            dialog.accepted.connect(function() { store(dialog.sound) })
++        }
++
++        ConfigurationValue {
++            id: contactRingtones
++
++            key: "/org/nemomobile/contacts/contact_ringtones"
++            defaultValue: "{}"
++        }
++    }
++
++    Component {
++        id: ringtoneDialogComponent
++
++        Dialog {
++            id: soundDialog
++
++            property var sound // undefined: usual ringtone, "": silent, else a file
++            readonly property bool playing: preview.status === NonGraphicalFeedback.Playing
++                                            || usualPreview.status === NonGraphicalFeedback.Playing
++
++            function stopPreview() {
++                preview.stop()
++                usualPreview.stop()
++            }
++
++            function choose(path) {
++                var same = sound === path && playing
++                stopPreview()
++                sound = path
++                if (!same) {
++                    if (sound) {
++                        preview.play()
++                    } else if (sound === undefined) {
++                        usualPreview.play()
++                    }
++                }
++            }
++
++            onStatusChanged: if (status === PageStatus.Deactivating && result !== DialogResult.None) stopPreview()
++            Component.onDestruction: stopPreview()
++
++            NonGraphicalFeedback {
++                id: usualPreview // only ngfd knows the usual ringtone: the settings are closed to the sandboxed People app
++
++                event: "ringtone"
++            }
++
++            NonGraphicalFeedback {
++                id: preview
++
++                event: "calendar" // no vibration loop, unlike "ringtone"
++                properties: [
++                    NgfProperty {
++                        name: "sound.filename"
++                        value: soundDialog.sound || ""
++                    }
++                ]
++            }
++
++            Component {
++                id: folderComponent
++
++                Page {
++                    id: folderPage
++
++                    property alias path: fileModel.path
++
++                    FileModel {
++                        id: fileModel
++
++                        active: folderPage.status === PageStatus.Active
++                        includeDirectories: true
++                        sortBy: FileModel.SortByName
++                        directorySort: FileModel.SortDirectoriesBeforeFiles
++                        nameFilters: ["*.mp3", "*.ogg", "*.oga", "*.opus", "*.wav", "*.flac", "*.m4a", "*.aac"]
++                    }
++
++                    SilicaListView {
++                        anchors.fill: parent
++                        model: fileModel
++
++                        header: PageHeader {
++                            title: folderPage.path.split("/").pop()
++                            description: contactRingtone.fr ? "Touchez un fichier pour l'écouter" : "Tap a file to listen to it"
++                        }
++
++                        delegate: BackgroundItem {
++                            Icon {
++                                id: fileIcon
++
++                                x: Theme.horizontalPageMargin
++                                anchors.verticalCenter: parent.verticalCenter
++                                source: model.isDir ? "image://theme/icon-m-file-folder" : "image://theme/icon-m-file-audio"
++                            }
++
++                            Label {
++                                anchors {
++                                    left: fileIcon.right
++                                    leftMargin: Theme.paddingMedium
++                                    right: parent.right
++                                    rightMargin: Theme.horizontalPageMargin
++                                    verticalCenter: parent.verticalCenter
++                                }
++                                truncationMode: TruncationMode.Fade
++                                text: model.fileName
++                            }
++
++                            onClicked: {
++                                if (model.isDir) {
++                                    pageStack.animatorPush(folderComponent, { "path": model.absolutePath })
++                                } else {
++                                    soundDialog.choose(model.absolutePath)
++                                    pageStack.pop(soundDialog)
++                                }
++                            }
++                        }
++
++                        ViewPlaceholder {
++                            enabled: fileModel.populated && fileModel.count === 0
++                            text: contactRingtone.fr ? "Aucun fichier son" : "No sound file"
++                        }
++
++                        VerticalScrollDecorator {}
++                    }
++                }
++            }
++
++            Column {
++                id: fixedChoices // always visible, above the scrolling list
++
++                width: parent.width
++                z: 1
++
++                DialogHeader {
++                    dialog: soundDialog
++                    acceptText: contactRingtone.fr ? "Enregistrer" : "Save"
++                }
++
++                BackgroundItem {
++                    id: usualChoice
++
++                    readonly property bool current: soundDialog.sound === undefined
++
++                    highlighted: down || current
++                    height: Theme.itemSizeMedium
++                    onClicked: soundDialog.choose(undefined)
++
++                    Icon {
++                        id: usualIcon
++
++                        x: Theme.horizontalPageMargin
++                        anchors.verticalCenter: parent.verticalCenter
++                        source: "image://theme/icon-m-acknowledge"
++                        opacity: usualChoice.current ? 1.0 : 0.0
++                    }
++
++                    Label {
++                        anchors {
++                            left: usualIcon.right
++                            leftMargin: Theme.paddingMedium
++                            right: parent.right
++                            rightMargin: Theme.horizontalPageMargin
++                            verticalCenter: parent.verticalCenter
++                        }
++                        truncationMode: TruncationMode.Fade
++                        color: usualChoice.highlighted ? Theme.highlightColor : Theme.primaryColor
++                        text: contactRingtone.usualText
++                    }
++                }
++
++                Separator {
++                    width: parent.width
++                    color: Theme.primaryColor
++                    horizontalAlignment: Qt.AlignHCenter
++                }
++            }
++
++            SilicaListView {
++                anchors {
++                    top: fixedChoices.bottom
++                    left: parent.left
++                    right: parent.right
++                    bottom: parent.bottom
++                }
++                clip: true
++                model: FileModel {
++                    path: "/usr/share/sounds/jolla-ringtones/stereo"
++                    active: true
++                    sortBy: FileModel.SortByName
++                    nameFilters: ["*.ogg", "*.wav", "*.mp3"]
++                }
++
++                header: Column {
++                    width: parent.width
++
++                    ValueButton {
++                        visible: soundDialog.sound !== undefined
++                        label: contactRingtone.fr ? "Sonnerie choisie" : "Selected ringtone"
++                        value: contactRingtone.textOf(soundDialog.sound)
++                        description: !soundDialog.sound ? ""
++                                     : soundDialog.playing ? (contactRingtone.fr ? "Touchez pour arrêter" : "Tap to stop")
++                                                           : (contactRingtone.fr ? "Touchez pour écouter" : "Tap to listen")
++                        onClicked: if (soundDialog.sound) soundDialog.choose(soundDialog.sound)
++                    }
++
++                    ValueButton {
++                        label: contactRingtone.fr ? "Choisir un fichier dans Musique" : "Choose a file from Music"
++                        onClicked: {
++                            soundDialog.stopPreview()
++                            pageStack.animatorPush(folderComponent, { "path": StandardPaths.music })
++                        }
++                    }
++
++                    ValueButton {
++                        label: contactRingtone.silentText
++                        onClicked: soundDialog.choose("")
++                    }
++
++                    SectionHeader {
++                        text: contactRingtone.fr ? "Sonneries Jolla" : "Jolla tones"
++                    }
++                }
++
++                delegate: BackgroundItem {
++                    highlighted: down || soundDialog.sound === model.absolutePath
++
++                    Label {
++                        x: Theme.horizontalPageMargin
++                        width: parent.width - 2 * x
++                        anchors.verticalCenter: parent.verticalCenter
++                        truncationMode: TruncationMode.Fade
++                        color: highlighted ? Theme.highlightColor : Theme.primaryColor
++                        text: contactRingtone.titleOf(model.fileName)
++                    }
++
++                    onClicked: soundDialog.choose(model.absolutePath)
++                }
++
++                VerticalScrollDecorator {}
++            }
++        }
++    }
+ 
+     DBusInterface {
+         id: voicecall
+--- a/usr/share/voicecall-ui-jolla/AppVoiceCallManager.qml
++++ b/usr/share/voicecall-ui-jolla/AppVoiceCallManager.qml
+@@ -13,6 +13,7 @@
+ import Nemo.Notifications 1.0
+ import Nemo.DBus 2.0
+ import Nemo.Configuration 1.0
++import Nemo.FileManager 1.0
+ import org.nemomobile.contacts 1.0
+ import org.nemomobile.ofono 1.0
+ import org.nemomobile.systemsettings 1.0
+@@ -414,12 +415,15 @@
+                                         && caller.person && caller.person.id != 0)
+                                     || (doNotDisturbRingtone.value == "favorites"
+                                         && caller.person && caller.person.favorite)) {
+-                                if (simManager.indexOfModem(modemPath) === 1) {
++                                var contactSound = contactRingtone.soundFor(call.lineId, caller.person)
++                                if (contactSound === "") {
++                                    debugLog("Silent contact")
++                                } else if (simManager.indexOfModem(modemPath) === 1) {
+                                     if (profileControl.ringerTone2Enabled) {
+-                                        telephony.playRingtone(profileControl.ringerTone2File)
++                                        telephony.playRingtone(contactSound || profileControl.ringerTone2File)
+                                     }
+                                 } else {
+-                                    telephony.playRingtone()
++                                    telephony.playRingtone(contactSound || "")
+                                 }
+                             }
+                         } else if (callerDetails[call.handlerId].silenced) {
+@@ -812,6 +816,45 @@
+             }
+         }
+     }
++
++    // Ringtone chosen in the contact card (ContactCard.qml)
++    QtObject {
++        id: contactRingtone
++
++        property ConfigurationValue config: ConfigurationValue {
++            key: "/org/nemomobile/contacts/contact_ringtones"
++            defaultValue: "{}"
++        }
++        property FileInfo file: FileInfo {}
++
++        // undefined: usual ringtone, "": silent, else a file
++        function soundFor(lineId, person) {
++            try {
++                var all = JSON.parse(config.value) || {}
++                var entry = undefined
++                if (person && person.id != 0) {
++                    entry = all[person.id]
++                } else { // contact not resolved yet: compare the numbers
++                    var digits = String(lineId).replace(/[^0-9]/g, "").slice(-9)
++                    for (var id in all) {
++                        if (digits && all[id].numbers.indexOf(digits) >= 0) {
++                            entry = all[id]
++                            break
++                        }
++                    }
++                }
++                if (!entry || entry.sound === "") {
++                    return entry ? "" : undefined
++                }
++                file.file = entry.sound
++                file.refresh()
++                return file.exists ? entry.sound : undefined // SD card removed, file deleted: never miss a call
++            } catch (e) {
++                console.log("Contact ringtone ignored:", e)
++                return undefined
++            }
++        }
++    }
+ 
+     ConfigurationValue {
+         id: doNotDisturb

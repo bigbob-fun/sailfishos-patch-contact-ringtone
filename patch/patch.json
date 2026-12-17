@@ -1,0 +1,11 @@
+{
+  "name": "bigbob.fun-contact-ringtone",
+  "display_name": "Ringtone per contact (bigbob.fun)",
+  "description": "Contact card: choose the ringtone of a contact (Jolla tones, a file from Music, or silent). The usual ringtone is played when the file is missing. Restart the Phone and People apps.",
+  "category": "other",
+  "author": "bigbob",
+  "version": "1.0.1",
+  "compatible": [
+    "5.2.0.22"
+  ]
+}

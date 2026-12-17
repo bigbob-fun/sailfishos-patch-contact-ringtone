@@ -94,6 +94,8 @@ To remove it, unapply the patch in Patchmanager and do step 4 again. All the con
 
 ## See also
 
+[Topic on the Sailfish OS forum](https://forum.sailfishos.org/t/37939): questions and feedback.
+
 My other patches for the stock apps:
 
 - [Better reminders for the Calendar](https://github.com/bigbob-fun/sailfishos-patch-calendar-reminders): the ringtone screen comes from there.

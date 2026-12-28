@@ -4,7 +4,7 @@ Choose the ringtone of a contact directly in the contact card: a Jolla tone, a f
 
 **This is not a new application.** The patch only modifies programs that come with the phone: the **contact card** (People app) and the **Phone** app. Nothing new appears in the app grid, no package or service is added, and your contacts are not modified.
 
-Tested only on the **Jolla Phone (2026)** with **Sailfish OS 5.2.0.22**.
+Tested only on the **Jolla Phone (2026)** with **Sailfish OS 5.2.0.22**. It applies unchanged to **5.2.0.23**, which my phone runs now.
 
 ![Contact card with its ringtone, choice of the ringtone, and files of the Music folder](screenshots/overview.png)
 
@@ -71,6 +71,14 @@ The patch touches two QML files, without any binary:
 
 1. Install [Patchmanager](https://openrepos.net/content/patchmanager/patchmanager) 3.x.
 2. As root, copy the `patch` folder to `/usr/share/patchmanager/patches/bigbob.fun-contact-ringtone/` (it must contain `patch.json` and `unified_diff.patch`).
+
+   In a terminal on the phone, open a root shell with `devel-su`, then:
+
+   ```
+   mkdir -p /usr/share/patchmanager/patches/bigbob.fun-contact-ringtone && cd /usr/share/patchmanager/patches/bigbob.fun-contact-ringtone
+   curl -fLO https://raw.githubusercontent.com/bigbob-fun/sailfishos-patch-contact-ringtone/HEAD/patch/patch.json
+   curl -fLO https://raw.githubusercontent.com/bigbob-fun/sailfishos-patch-contact-ringtone/HEAD/patch/unified_diff.patch
+   ```
 3. In Settings → Patchmanager, apply **Ringtone per contact (bigbob.fun)**.
 4. Close the People app, and restart the Phone app, which is always loaded. Not during a call, as the normal user (not root):
 
@@ -82,7 +90,7 @@ To remove it, unapply the patch in Patchmanager and do step 4 again. All the con
 
 ## Limits
 
-- Tested only on the Jolla Phone (2026), Sailfish OS 5.2.0.22. The patch declares only that version as compatible.
+- Tested only on the Jolla Phone (2026), Sailfish OS 5.2.0.22; applies unchanged to 5.2.0.23. The patch declares only these versions as compatible.
 - **Not confirmed by a real incoming call yet.** I tested the parts separately: the choice saved from the contact card, the search for the ringtone (contact found, file missing, silent contact, hidden number...), and the chosen file played by the ring event of the phone.
 - If a sync deletes and creates a contact again, its ringtone has to be chosen again.
 - Before deleting a contact, set its ringtone back to "Usual ringtone": otherwise its numbers may keep the chosen one.
